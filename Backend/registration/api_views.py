@@ -17,6 +17,7 @@ from .api_serializers import (
     UserUpdateSerializer,
     ActivarCuentaSerializer,
 )
+from .activation import construir_correo_activacion
 
 
 @ensure_csrf_cookie
@@ -38,7 +39,8 @@ class RegisterAPIView(APIView):
         user = serializer.save()
         return Response({
             **PublicUserSerializer(user).data,
-            'detail': 'Registro recibido. Revisa tu correo para activar la cuenta.',
+            'detail': 'Registro recibido. Abre el mensaje de activación para continuar.',
+            'activation_email': construir_correo_activacion(user),
         }, status=201)
 
 
