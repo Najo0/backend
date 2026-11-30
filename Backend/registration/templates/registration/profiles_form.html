@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Editar perfil | ReneGados</title></head>
+<body>
+  <h1>Editar nombre y apellido</h1>
+  <p>Los campos de teléfono y avatar estaban en plantillas antiguas, pero NO
+     existen en el modelo. No se almacenarán hasta su implementación.</p>
+  <form method="post">{% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Guardar</button>
+  </form>
+  <p><a href="{% url 'profile_email' %}">Editar correo electrónico</a></p>
+  <p><a href="{% url 'check_profile' %}">Volver</a></p>
+  <form action="{% url 'logout' %}" method="post">{% csrf_token %}
+    <button type="submit">Cerrar sesión</button>
+  </form>
+</body>
+</html>

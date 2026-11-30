@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Editar producto</title></head><body>
+<h2>Editar producto: {{ producto.nombre }}</h2>
+{% if messages %}<ul>{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+<form method="post" action="{% url 'producto_actualizar' producto.id %}">
+    {% csrf_token %}
+    <p><label>Nombre <input type="text" name="nombre" value="{{ producto.nombre }}" maxlength="100" required></label></p>
+    <p><label>Precio (CLP) <input type="number" name="precio" value="{{ producto.precio }}" min="0" step="1" required></label></p>
+    <p><label>Stock físico (vacío = sin control) <input type="number" name="stock_fisico" value="{{ producto.stock_fisico|default_if_none:'' }}" min="0" step="1"></label></p>
+    <p><label>Categoría
+       <select name="categoria_id" required>
+         {% for c in categorias %}
+           <option value="{{ c.id }}" {% if c.id == producto.categoria_id %}selected{% endif %}>{{ c.nombre }}</option>
+         {% endfor %}
+       </select>
+    </label></p>
+    <p><button type="submit">Guardar cambios</button> <a href="{% url 'main_producto' %}">Cancelar</a></p>
+</form>
+</body></html>

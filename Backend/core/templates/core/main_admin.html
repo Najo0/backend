@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administración ReneGados</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2rem auto; max-width: 1100px; padding: 0 1rem; }
+    nav, section { margin: 1.5rem 0; }
+    nav a { margin-right: 1rem; }
+    section { border-top: 1px solid #ccc; padding-top: 1rem; }
+    form { margin: 1rem 0; }
+    label { display: block; margin: .6rem 0; }
+    input, select, textarea { box-sizing: border-box; max-width: 100%; padding: .4rem; }
+    input[type="text"], input[type="email"], textarea { width: 32rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: .5rem; text-align: left; }
+    [role="alert"] { color: #a00; }
+    [role="status"] { color: #176b2c; }
+  </style>
+</head>
+<body>
+  <h1>Administración</h1>
+  <p>Sesión iniciada: {{ request.user.username }}</p>
+
+  <nav aria-label="Administración">
+    <a href="#productos">Productos</a>
+    <a href="#usuarios">Usuarios</a>
+    <a href="#mensajes">Mensajes de contacto</a>
+    <a href="#textos">Textos del sitio</a>
+    <a href="{% url 'profile' %}">Mi perfil</a>
+    <a href="{% url 'profile_email' %}">Mi correo</a>
+  </nav>
+
+  <section id="productos">
+    <h2>Productos</h2>
+    <p><a href="{% url 'main_producto' %}">Gestionar productos del catálogo anterior</a></p>
+    <h3>Catálogo MongoDB</h3>
+    <button id="cargar-productos" type="button">Cargar productos</button>
+    <p id="estado-productos" aria-live="polite"></p>
+    <table>
+      <thead>
+        <tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th><th>Estado</th><th>Acciones</th></tr>
+      </thead>
+      <tbody id="lista-productos"></tbody>
+    </table>
+
+    <h3>Crear producto</h3>
+    <form id="crear-producto">
+      <label>Nombre <input name="nombre" required maxlength="100"></label>
+      <label>Categoría <input name="categoria" required maxlength="100"></label>
+      <label>Descripción <textarea name="descripcion" required maxlength="2000"></textarea></label>
+      <label>Marca <input name="marca" required maxlength="100"></label>
+      <label>Precio (CLP) <input name="precio" type="number" min="1" step="1" required></label>
+      <label>Stock físico <input name="stock_fisico" type="number" min="0" step="1" required></label>
+      <div id="imagenes-producto"></div>
+      <button type="submit">Crear producto</button>
+      <p id="estado-creacion-producto" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section id="usuarios">
+    <h2>Usuarios</h2>
+    <h3>Crear usuario</h3>
+    <p>La cuenta quedará pendiente de activación y recibirá un enlace para establecer su contraseña.</p>
+    <form id="crear-usuario">
+      <label>Nombre <input name="first_name" required maxlength="150"></label>
+      <label>Apellido <input name="last_name" required maxlength="150"></label>
+      <label>Correo electrónico <input name="email" type="email" required></label>
+      <label>Rol
+        <select name="role">
+          <option value="CLIENTE">Cliente</option>
+          <option value="ADMIN">Administrador</option>
+        </select>
+      </label>
+      <button type="submit">Crear usuario</button>
+      <p id="estado-usuario" aria-live="polite"></p>
+    </form>
+
+    <h3>Importar usuarios desde CSV</h3>
+    <p>El archivo debe tener las columnas <code>email,nombre,apellido,rol</code>. Se admiten hasta 200 filas y 2 MB.</p>
+    <form id="importar-usuarios">
+      <label>Archivo CSV <input name="archivo" type="file" accept=".csv,text/csv" required></label>
+      <button type="submit">Importar CSV</button>
+      <p id="estado-importacion" aria-live="polite"></p>
+      <ul id="errores-importacion"></ul>
+    </form>
+  </section>
+
+  <section id="mensajes">
+    <h2>Mensajes de contacto</h2>
+    <button id="cargar-mensajes" type="button">Cargar mensajes</button>
+    <p id="estado-mensajes" aria-live="polite"></p>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Nombre</th><th>Correo</th><th>Asunto</th><th>Mensaje</th><th>Fecha</th><th>Estado</th></tr>
+      </thead>
+      <tbody id="lista-mensajes"></tbody>
+    </table>
+  </section>
+
+  <section id="textos">
+    <h2>Textos del sitio</h2>
+    <p>Edita los textos globales usados en las páginas de inicio, Nosotros y Contacto.</p>
+    <button id="cargar-textos" type="button">Cargar textos</button>
+    <p id="estado-textos" aria-live="polite"></p>
+    <div id="lista-textos"></div>
+  </section>
+
+  <form action="{% url 'logout' %}" method="post">
+    {% csrf_token %}
+    <button type="submit">Cerrar sesión</button>
+  </form>
+
+  <script>
+    const csrfToken = '{{ csrf_token }}';
+
+    async function solicitar(url, options = {}) {
+      const response = await fetch(url, {
+        credentials: 'same-origin',
+        ...options,
+        headers: {
+          ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+          'X-CSRFToken': csrfToken,
+          ...options.headers,
+        },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail || Object.values(data).flat().filter((value) => typeof value === 'string').join(' ');
+        throw new Error(detail || `La solicitud falló (${response.status}).`);
+      }
+      return data;
+    }
+
+    function mostrarEstado(id, mensaje, esError = false) {
+      const elemento = document.getElementById(id);
+      elemento.textContent = mensaje;
+      elemento.setAttribute('role', esError ? 'alert' : 'status');
+    }
+
+    const imagenesForm = document.getElementById('imagenes-producto');
+    for (let index = 0; index < 4; index += 1) {
+      const fieldset = document.createElement('fieldset');
+      const legend = document.createElement('legend');
+      legend.textContent = `Imagen ${index + 1}`;
+      const urlLabel = document.createElement('label');
+      urlLabel.textContent = 'URL ';
+      const url = document.createElement('input');
+      url.name = 'imagen_url';
+      url.type = 'url';
+      url.required = true;
+      urlLabel.appendChild(url);
+      const altLabel = document.createElement('label');
+      altLabel.textContent = 'Texto alternativo descriptivo ';
+      const alt = document.createElement('input');
+      alt.name = 'imagen_alt';
+      alt.required = true;
+      alt.minLength = 10;
+      alt.maxLength = 250;
+      altLabel.appendChild(alt);
+      fieldset.append(legend, urlLabel, altLabel);
+      imagenesForm.appendChild(fieldset);
+    }
+
+    async function cargarProductos() {
+      const body = document.getElementById('lista-productos');
+      body.replaceChildren();
+      mostrarEstado('estado-productos', 'Cargando productos...');
+      try {
+        const productos = await solicitar('/api/productos/');
+        productos.forEach((producto) => {
+          const row = document.createElement('tr');
+          [producto.nombre, producto.categoria, producto.precio, producto.stock_fisico, producto.estado]
+            .forEach((valor) => {
+              const cell = document.createElement('td');
+              cell.textContent = valor ?? '';
+              row.appendChild(cell);
+            });
+          const actions = document.createElement('td');
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = 'Editar';
+          edit.addEventListener('click', async () => {
+            const nombre = window.prompt('Nombre:', producto.nombre);
+            if (nombre === null) return;
+            const descripcion = window.prompt('Descripción:', producto.descripcion || '');
+            if (descripcion === null) return;
+            const precio = window.prompt('Precio (CLP):', String(producto.precio));
+            if (precio === null) return;
+            const precioNumero = Number(precio);
+            if (!nombre.trim() || !descripcion.trim() || !Number.isInteger(precioNumero) || precioNumero <= 0) {
+              mostrarEstado('estado-productos', 'Nombre, descripción y precio entero positivo son obligatorios.', true);
+              return;
+            }
+            try {
+              await solicitar(`/api/productos/${encodeURIComponent(producto.id)}/`, {
+                method: 'PATCH',
+                body: JSON.stringify({ nombre: nombre.trim(), descripcion: descripcion.trim(), precio: precioNumero }),
+              });
+              await cargarProductos();
+            } catch (error) {
+              mostrarEstado('estado-productos', error.message, true);
+            }
+          });
+          const state = document.createElement('button');
+          state.type = 'button';
+          state.textContent = producto.estado === 'Activo' ? 'Desactivar' : 'Activar';
+          state.addEventListener('click', async () => {
+            const nuevoEstado = producto.estado === 'Activo' ? 'Inactivo' : 'Activo';
+            try {
+              await solicitar(`/api/productos/${encodeURIComponent(producto.id)}/`, {
+                method: 'PATCH',
+                body: JSON.stringify({ estado: nuevoEstado }),
+              });
+              await cargarProductos();
+            } catch (error) {
+              mostrarEstado('estado-productos', error.message, true);
+            }
+          });
+          actions.append(edit, document.createTextNode(' '), state);
+          row.appendChild(actions);
+          body.appendChild(row);
+        });
+        mostrarEstado('estado-productos', `${productos.length} producto(s).`);
+      } catch (error) {
+        mostrarEstado('estado-productos', error.message, true);
+      }
+    }
+
+    document.getElementById('cargar-productos').addEventListener('click', cargarProductos);
+
+    document.getElementById('crear-producto').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const datos = Object.fromEntries(new FormData(form));
+      const imagenes = Array.from(form.querySelectorAll('[name="imagen_url"]'), (input) => input.value.trim());
+      const imagenesAlt = Array.from(form.querySelectorAll('[name="imagen_alt"]'), (input) => input.value.trim());
+      const producto = {
+        nombre: datos.nombre.trim(),
+        categoria: datos.categoria.trim(),
+        descripcion: datos.descripcion.trim(),
+        marca: datos.marca.trim(),
+        precio: Number(datos.precio),
+        moneda: 'CLP',
+        stock_fisico: Number(datos.stock_fisico),
+        estado: 'Activo',
+        imagenes,
+        imagenes_alt: imagenes.map((url, index) => ({ url, alt: imagenesAlt[index] })),
+      };
+      try {
+        await solicitar('/api/productos/', {
+          method: 'POST',
+          body: JSON.stringify(producto),
+        });
+        form.reset();
+        mostrarEstado('estado-creacion-producto', 'Producto creado.');
+        await cargarProductos();
+      } catch (error) {
+        mostrarEstado('estado-creacion-producto', error.message, true);
+      }
+    });
+
+    document.getElementById('crear-usuario').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const datos = Object.fromEntries(new FormData(form));
+      try {
+        const respuesta = await solicitar('/api/users/admin/create/', {
+          method: 'POST',
+          body: JSON.stringify(datos),
+        });
+        form.reset();
+        mostrarEstado('estado-usuario', respuesta.detail);
+      } catch (error) {
+        mostrarEstado('estado-usuario', error.message, true);
+      }
+    });
+
+    document.getElementById('importar-usuarios').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const errores = document.getElementById('errores-importacion');
+      errores.replaceChildren();
+      try {
+        const respuesta = await solicitar('/api/users/admin/bulk-create/', {
+          method: 'POST',
+          body: new FormData(form),
+        });
+        mostrarEstado('estado-importacion', respuesta.detail);
+        (respuesta.errors || []).forEach((item) => {
+          const fila = document.createElement('li');
+          fila.textContent = `Fila ${item.row}${item.email ? ` (${item.email})` : ''}: ${item.detail}`;
+          errores.appendChild(fila);
+        });
+        if (respuesta.created_count > 0) form.reset();
+      } catch (error) {
+        mostrarEstado('estado-importacion', error.message, true);
+      }
+    });
+
+    document.getElementById('cargar-mensajes').addEventListener('click', async () => {
+      const body = document.getElementById('lista-mensajes');
+      body.replaceChildren();
+      mostrarEstado('estado-mensajes', 'Cargando mensajes...');
+      try {
+        const respuesta = await solicitar('/api/mensaje-contacto/');
+        const mensajes = respuesta.results || respuesta;
+        mensajes.forEach((mensaje) => {
+          const row = document.createElement('tr');
+          [mensaje.id, mensaje.nombre, mensaje.correo, mensaje.asunto, mensaje.mensaje, mensaje.created, mensaje.estado]
+            .forEach((valor) => {
+              const cell = document.createElement('td');
+              cell.textContent = valor ?? '';
+              row.appendChild(cell);
+            });
+          body.appendChild(row);
+        });
+        mostrarEstado('estado-mensajes', `${mensajes.length} mensaje(s).`);
+      } catch (error) {
+        mostrarEstado('estado-mensajes', error.message, true);
+      }
+    });
+
+    document.getElementById('cargar-textos').addEventListener('click', async () => {
+      const lista = document.getElementById('lista-textos');
+      lista.replaceChildren();
+      mostrarEstado('estado-textos', 'Cargando textos...');
+      try {
+        const respuesta = await solicitar('/api/strings/');
+        const textos = respuesta.results || respuesta;
+        textos.forEach((texto) => {
+          const form = document.createElement('form');
+          const label = document.createElement('label');
+          label.textContent = texto.name;
+          const value = document.createElement('textarea');
+          value.value = texto.value;
+          value.required = true;
+          const button = document.createElement('button');
+          button.type = 'submit';
+          button.textContent = 'Actualizar';
+          const status = document.createElement('span');
+          status.setAttribute('aria-live', 'polite');
+          label.appendChild(value);
+          form.append(label, button, status);
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            button.disabled = true;
+            try {
+              await solicitar(`/api/strings/${encodeURIComponent(texto.name)}/`, {
+                method: 'PUT',
+                body: JSON.stringify({ name: texto.name, value: value.value }),
+              });
+              status.textContent = ' Guardado.';
+              status.setAttribute('role', 'status');
+            } catch (error) {
+              status.textContent = ` ${error.message}`;
+              status.setAttribute('role', 'alert');
+            } finally {
+              button.disabled = false;
+            }
+          });
+          lista.appendChild(form);
+        });
+        mostrarEstado('estado-textos', `${textos.length} texto(s) cargados.`);
+      } catch (error) {
+        mostrarEstado('estado-textos', error.message, true);
+      }
+    });
+  </script>
+</body>
+</html>

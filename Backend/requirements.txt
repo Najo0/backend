@@ -1,0 +1,8 @@
+Django==5.2.4
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+psycopg[binary]==3.3.6
+pymongo
+python-dotenv==1.2.2
+transbank-sdk==6.1.0
+django-db-logger

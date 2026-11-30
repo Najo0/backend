@@ -1,0 +1,16 @@
+<h4>Crear nuevo producto</h4>
+<form method="post" action="{% url 'producto_guardar' %}">
+    {% csrf_token %}
+    <p><input type="text" name="nombre" placeholder="Ingrese el nombre del producto"/></p>
+    <p><input type="number" name="precio" placeholder="Ingrese el precio"/></p>
+    <p><label>Stock físico (opcional) <input type="number" name="stock_fisico" min="0" step="1"/></label></p>
+    <p>
+        <select name="categoria_id">
+            <option value="">Seleccione Categoría</option>
+            {% for c in categorias %}
+                <option value="{{ c.id }}">{{ c.nombre }}</option>
+            {% endfor %}
+        </select>
+    </p>
+    <p><input type="submit" value="Crear"/></p>
+</form>
