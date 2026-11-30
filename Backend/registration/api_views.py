@@ -3,6 +3,7 @@ from django.contrib.auth import authenticate, login, logout, get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework.authentication import SessionAuthentication
@@ -17,16 +18,18 @@ from .api_serializers import (
     UserUpdateSerializer,
     ActivarCuentaSerializer,
 )
-from .activation import construir_correo_activacion
 
 
-@ensure_csrf_cookie
+@e@ensure_csrf_cookie
 def csrf_cookie(request):
-    """GET para que el navegador reciba la cookie csrf antes de POST/PATCH."""
+    """Entrega el token CSRF para las peticiones del frontend."""
     if request.method != 'GET':
         return JsonResponse({'detail': 'Método no permitido.'}, status=405)
-    return JsonResponse({'detail': 'Cookie CSRF configurada.'})
 
+    return JsonResponse({
+        'detail': 'Token CSRF configurado.',
+        'csrfToken': get_token(request),
+    })
 
 @method_decorator(csrf_protect, name='dispatch')
 class RegisterAPIView(APIView):
@@ -39,8 +42,7 @@ class RegisterAPIView(APIView):
         user = serializer.save()
         return Response({
             **PublicUserSerializer(user).data,
-            'detail': 'Registro recibido. Abre el mensaje de activación para continuar.',
-            'activation_email': construir_correo_activacion(user),
+            'detail': 'Registro recibido. Revisa tu correo para activar la cuenta.',
         }, status=201)
 
 
